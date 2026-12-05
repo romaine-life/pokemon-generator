@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/romaine-life/logline"
+	"forgejo.romaine.life/ordos/logline"
 	"github.com/romaine-life/pokemon-generator/internal/server"
 	"github.com/romaine-life/pokemon-generator/web"
 )
