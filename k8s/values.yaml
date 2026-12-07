@@ -1,6 +1,6 @@
 # The image by tag and digest, rewritten by the suite's pin PR on each release. The first
 # release's pin PR replaces this placeholder, which names no image.
-image: romainecr.azurecr.io/pokemon-generator:v0.1.10@sha256:b45bea4533f0557d8bb2fa664e0b5aa62fd4890ee8fed90e2175b4f5542342a1
+image: romainecr.azurecr.io/pokemon-generator:v0.1.11@sha256:30fcb1bac5158a59c6fcf0f8de88692bd22ffa2e84271744f774c5287b8ad75b
 imagePullPolicy: IfNotPresent
 
 replicas: 2
