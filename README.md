@@ -27,15 +27,15 @@ are drawn.
 
 | Path | Holds |
 | --- | --- |
-| `gen/monster.go` | `Generate`: a seed becomes a family (body plan, types, number of stages, legendary, shiny, name fragment, stat shape, abilities), then the requested stage |
-| `gen/types.go`, `archetypes.go` | The eighteen types and nine body plans, and the words each brings |
-| `gen/sprite.go`, `canvas.go` | The sprite: a 40×40 grid drawn from shapes per body plan, mirror-symmetric except the tail |
-| `gen/color.go`, `png.go` | Palette, shading and outlines; the PNG |
-| `gen/text.go` | Moves and dex entries |
-| `internal/server` | The HTTP routes |
-| `web/static` | The page (`index.html` is a template the server fills with share-card tags) |
+| `src/generator/mod.rs` | `generate`: a seed becomes a family (body plan, types, number of stages, legendary, shiny, name fragment, stat shape, abilities), then the requested stage |
+| `src/generator/types.rs`, `archetypes.rs` | The eighteen types and nine body plans, and the words each brings |
+| `src/generator/sprite.rs`, `canvas.rs` | The sprite: a 40×40 grid drawn from shapes per body plan, mirror-symmetric except the tail |
+| `src/generator/color.rs`, `png.rs` | Palette, shading and outlines; the PNG |
+| `src/generator/text.rs` | Moves and dex entries |
+| `src/server.rs` | The HTTP routes (axum) |
+| `web/static` | The page, built into the binary (`index.html` is a template the server fills with share-card tags) |
 | `web/package.json`, `web/page.test.mjs` | The page's checks: `npm run lint` checks `app.js` parses, `npm test` that every element it looks up is in `index.html` |
-| `cmd/pokemon-generator` | `main`, and `--self-test`, which the image check runs |
+| `src/main.rs`, `src/selftest.rs` | `main`, and `--self-test`, which the image check runs |
 
 Every random choice comes from SHA-256 of the seed, the type lock and what is being chosen,
 so the same address always gives the same creature. Sprite traits are keyed by name
@@ -43,10 +43,15 @@ so the same address always gives the same creature. Sprite traits are keyed by n
 reads the same body and they look related; later stages are drawn larger, with smaller
 heads and longer horns and ears. A drawing that leaves the grid is redrawn smaller.
 
-`gen` is a public package: pokosmari imports it at a pinned module version to make its creatures, so a
-change here reaches that game only when it takes the new version up.
+The generator is a public module, `pokemon_generator::generator`: pokosmari takes this crate at a
+pinned tag to make its creatures, so a change here reaches that game only when it takes the new
+tag up.
 
-`gen.Version` names the generator; what a seed gives can change between releases. The page
+The random source is a 128-bit PCG generator with the DXSM output, seeded from SHA-256, with the
+same reductions to floats and ranges the Go server had (math/rand/v2's), so every seed gives the
+creature it gave before the port to Rust (PG-5: 4,626 creatures compared byte for byte).
+
+`generator::VERSION` names the generator; what a seed gives can change between releases. The page
 puts the release in every address it asks for (`v=`), so the browser's cached answers
 (kept a day) never outlive a release.
 
@@ -66,21 +71,21 @@ Each request is logged on stdout as one line in the estate's standard format
 ## Running and testing
 
 ```sh
-go test ./...
+cargo test
 (cd web && npm ci && npm run lint && npm test)
-go run ./cmd/pokemon-generator          # http://localhost:8080
-go run ./cmd/pokemon-generator --self-test
+cargo run                              # http://localhost:8080
+cargo run -- --self-test
 ```
 
-`PREVIEW_OUT=sheet.png go test ./gen -run Preview` draws a contact sheet of 54
+`PREVIEW_OUT=sheet.png cargo test preview_sheet -- --ignored` draws a contact sheet of 54
 creatures, for looking at a sprite change; add `PREVIEW_LINES=1` for evolution lines side
 by side.
 
 ## How it ships
 
-CI comes from the pipeline-templates suites `go`, `web-app` (with `web-image`) and
-`cluster-service`, selected by this repository's entry in pipeline-templates' `fleet.json`.
-A pull request runs the Go tests and the page's checks, renders and checks `k8s/`, and builds the image and runs
+CI comes from the pipeline-templates suites `rust` (`rust-test-linux`), `web-app` (with
+`web-image`) and `cluster-service`, selected by this repository's topics in infra-bootstrap's
+`tofu/forgejo-repositories.tf`. A pull request runs the Rust tests and the page's checks, renders and checks `k8s/`, and builds the image and runs
 its `--self-test`. A merge publishes `romainecr.azurecr.io/pokemon-generator` and opens a
 pin PR that rewrites the image in `k8s/values.yaml` to the new tag and digest. Argo CD runs
 `k8s/` from its Application in infra-bootstrap's `k8s/apps`, in the `pokemon-generator`

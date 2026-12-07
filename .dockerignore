@@ -2,5 +2,5 @@
 .git
 .claude
 k8s
-*.exe
+target
 **/node_modules

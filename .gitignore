@@ -1,4 +1,3 @@
-# What go build leaves in the checkout.
-/pokemon-generator
-*.exe
+# What cargo build leaves in the checkout.
+/target
 node_modules/

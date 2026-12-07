@@ -1,31 +1,39 @@
-# pokemon-generator: one Go binary serving the page, the API and sprite images, with the page's
-# files embedded.
-FROM artifacts.home.romaine.life/dockerhub/library/golang:1.26-alpine@sha256:30b1e546a9c7fa3b747c2bdba3a0c7bdf3a02ebb4c5b8405d2f948d7e8aac4ec AS build
+# pokemon-generator: one Rust binary serving the page, the API and sprite images, with the
+# page's files built in. pipeline-templates' web-app suite builds it, runs `--self-test` in
+# it, and pins it in k8s/values.yaml.
+FROM artifacts.home.romaine.life/dockerhub/library/rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
+# Crates through Artifact Keeper's cache, as every download at home goes.
+RUN printf '[source.crates-io]\nreplace-with = "home"\n\n[source.home]\nregistry = "sparse+https://artifacts.home.romaine.life/cargo/crates/"\n' \
+    > "$CARGO_HOME/config.toml"
 WORKDIR /src
-ENV GOPROXY=https://artifacts.home.romaine.life/go/go,direct
-ENV GOMAXPROCS=4 GOFLAGS=-p=4
-# Our Go modules (github.com/romaine-life/*) come from Forgejo through git, which has a new tag
-# at once; the home proxy has it later. The image suite passes GOPRIVATE and GONOSUMDB, and the
-# git settings, signed in, as the secret go-private-git for go mod download alone
-# (pipeline-templates suites/README.md, Our Go modules in an image; PIPT-61).
-RUN sed -i 's#https\?://dl-cdn.alpinelinux.org/alpine#https://artifacts.home.romaine.life/alpine/alpine#' /etc/apk/repositories && apk add --no-cache git
-ARG GOPRIVATE GONOSUMDB
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+COPY web/static ./web/static
 # The release this build is (the web-app suite passes the tag), shown in the page's footer and
 # put in the page's addresses so browsers never keep an older release's answers.
 ARG APP_VERSION=dev
+# Our crates on Forgejo (logline, Cargo.lock's git sources) ask for a sign-in even to read: git
+# fetches them with the job's ci-repo-read token, which the suite passes as the BuildKit secret
+# forgejo-git, a git config file mounted for this step alone and never in a layer
+# (pipeline-templates suites/README.md, A private repository in an image). Built by hand, give
+# it `--secret id=forgejo-git,src=<a git config signing in to Forgejo>`.
+# Cargo's downloads and target folder are BuildKit cache mounts, which the runner's Docker keeps
+# between builds (PIPT-110): this step changes on every release (its version), and with them a
+# build recompiles only what changed, not every dependency. They are this repository's own
+# (their ids) and one build's at a time (locked). The binary is copied out, since a cache mount
+# isn't part of the image.
+RUN --mount=type=secret,id=forgejo-git,target=/root/.gitconfig \
+    --mount=type=cache,id=pokemon-generator-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=pokemon-generator-cargo-git,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,id=pokemon-generator-target,target=/src/target,sharing=locked \
+    APP_VERSION="$APP_VERSION" CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    cargo build --release --locked --bin pokemon-generator \
+    && cp target/release/pokemon-generator /usr/local/bin/pokemon-generator
 
-COPY go.mod go.sum ./
-RUN --mount=type=secret,id=go-private-git,target=/root/.gitconfig --mount=type=cache,id=pokemon-generator-go-mod,target=/go/pkg/mod go mod download
-COPY cmd ./cmd
-COPY gen ./gen
-COPY internal ./internal
-COPY web ./web
-RUN --mount=type=cache,id=pokemon-generator-go-mod,target=/go/pkg/mod \
-    --mount=type=cache,id=pokemon-generator-go-build,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${APP_VERSION}" -o /out/pokemon-generator ./cmd/pokemon-generator
-
-FROM artifacts.home.romaine.life/gcr/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
-COPY --from=build /out/pokemon-generator /pokemon-generator
+FROM artifacts.home.romaine.life/dockerhub/library/debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+COPY --from=build /usr/local/bin/pokemon-generator /usr/local/bin/pokemon-generator
 EXPOSE 8080
-USER nonroot:nonroot
-ENTRYPOINT ["/pokemon-generator"]
+# The pod runs as 65532 (k8s/templates/deployment.yaml), the user the Go image's distroless
+# base named nonroot.
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/pokemon-generator"]
