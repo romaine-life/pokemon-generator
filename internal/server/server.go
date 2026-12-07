@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"forgejo.romaine.life/ordos/logline"
+	"forgejo.romaine.life/ix/logline"
 	"github.com/romaine-life/pokemon-generator/gen"
 )
 

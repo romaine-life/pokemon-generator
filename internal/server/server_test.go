@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"forgejo.romaine.life/ordos/logline"
+	"forgejo.romaine.life/ix/logline"
 	"github.com/romaine-life/pokemon-generator/web"
 )
 
